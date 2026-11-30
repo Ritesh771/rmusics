@@ -722,18 +722,26 @@ const syncSingleTrackSchema = z.object({
     duration: z.number().optional(),
     coverUrl: z.string().optional(),
   }),
+  userAccessToken: z.string().optional(),
 });
 
 export const syncSingleTrack = createServerFn({ method: "POST" })
   .validator((input: any) => syncSingleTrackSchema.parse(input))
   .handler(async ({ data }) => {
     const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-    const supabaseKey =
-      process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_SERVICE_ROLE_KEY;
+    const publishableKey =
+      process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || "";
+    const serviceKey =
+      process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_SERVICE_ROLE_KEY || "";
 
-    if (!supabaseUrl || !supabaseKey) {
-      throw new Error("Supabase credentials not configured on server.");
+    if (!supabaseUrl) {
+      throw new Error("Supabase URL not configured on server.");
     }
+
+    const apiKey = publishableKey || serviceKey;
+    const authHeader = data.userAccessToken
+      ? `Bearer ${data.userAccessToken}`
+      : `Bearer ${serviceKey || publishableKey}`;
 
     const { track } = data;
     const targetT = normalizeSongText(track.title);
@@ -743,8 +751,8 @@ export const syncSingleTrack = createServerFn({ method: "POST" })
     try {
       const songsRes = await fetch(`${supabaseUrl}/rest/v1/songs?select=id,title,artist`, {
         headers: {
-          apikey: supabaseKey,
-          Authorization: `Bearer ${supabaseKey}`,
+          apikey: apiKey,
+          Authorization: authHeader,
         },
       });
       if (songsRes.ok) {
@@ -841,8 +849,8 @@ export const syncSingleTrack = createServerFn({ method: "POST" })
       const insertRes = await fetch(`${supabaseUrl}/rest/v1/songs`, {
         method: "POST",
         headers: {
-          apikey: supabaseKey,
-          Authorization: `Bearer ${supabaseKey}`,
+          apikey: apiKey,
+          Authorization: authHeader,
           "Content-Type": "application/json",
           Prefer: "return=representation",
         },

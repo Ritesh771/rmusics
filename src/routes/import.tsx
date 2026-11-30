@@ -260,6 +260,9 @@ function ImportSpotifyPage() {
         setTrackStatusMap((prev) => ({ ...prev, [item.index]: "syncing" }));
 
         try {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const userAccessToken = sessionData.session?.access_token;
+
           const res = await syncTrackFn({
             data: {
               track: {
@@ -269,6 +272,7 @@ function ImportSpotifyPage() {
                 duration: track.duration,
                 coverUrl: track.coverUrl,
               },
+              userAccessToken,
             },
           });
 
