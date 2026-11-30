@@ -178,41 +178,52 @@ async function fetchViaSpotifyGraphQL(
     } catch {}
   }
 
-  // Generate TOTP tokens
-  const activeSecret = { secret: ',7/*F("rLJ2oxaKL^f+E1xvP@N', version: 61 };
-  const r = activeSecret.secret.split("").map((c, idx) => c.charCodeAt(0) ^ ((idx % 33) + 9));
-  const secretBuffer = Buffer.from(r.join(""), "utf8");
+  // Generate TOTP tokens trying known working secrets
+  const secrets = [
+    { secret: "{iOFn;4}<1PFYKPV?5{%u14]M>/V0hDH", version: 59 },
+    { secret: ',7/*F("rLJ2oxaKL^f+E1xvP@N', version: 61 },
+    { secret: 'OmE{ZA.J^":0FG\\Uz?[@WW', version: 60 },
+  ];
 
-  const totp = generateTOTP(secretBuffer, Date.now());
-  const totpServer = serverTime ? generateTOTP(secretBuffer, serverTime * 1000) : "unavailable";
+  let accessToken = "";
+  for (const activeSecret of secrets) {
+    try {
+      const r = activeSecret.secret.split("").map((c, idx) => c.charCodeAt(0) ^ ((idx % 33) + 9));
+      const secretBuffer = Buffer.from(r.join(""), "utf8");
 
-  // 2. Request anonymous access token
-  const tokenUrl = new URL("https://open.spotify.com/api/token");
-  tokenUrl.searchParams.set("reason", "init");
-  tokenUrl.searchParams.set("productType", "web_player");
-  tokenUrl.searchParams.set("totp", totp);
-  tokenUrl.searchParams.set("totpServer", totpServer);
-  tokenUrl.searchParams.set("totpVer", String(activeSecret.version));
+      const totp = generateTOTP(secretBuffer, Date.now());
+      const totpServer = serverTime ? generateTOTP(secretBuffer, serverTime * 1000) : "unavailable";
 
-  const tokenRes = await fetch(tokenUrl.toString(), {
-    headers: {
-      "User-Agent": userAgent,
-      Referer: `https://open.spotify.com/playlist/${playlistId}`,
-      Accept: "application/json",
-      "spotify-app-version": clientVersion,
-      "app-platform": "WebPlayer",
-      Cookie: cookies,
-    },
-  });
+      const tokenUrl = new URL("https://open.spotify.com/api/token");
+      tokenUrl.searchParams.set("reason", "init");
+      tokenUrl.searchParams.set("productType", "web_player");
+      tokenUrl.searchParams.set("totp", totp);
+      tokenUrl.searchParams.set("totpServer", totpServer);
+      tokenUrl.searchParams.set("totpVer", String(activeSecret.version));
 
-  if (!tokenRes.ok) {
-    throw new Error(`Spotify token error: HTTP ${tokenRes.status}`);
+      const tokenRes = await fetch(tokenUrl.toString(), {
+        headers: {
+          "User-Agent": userAgent,
+          Referer: `https://open.spotify.com/playlist/${playlistId}`,
+          Accept: "application/json",
+          "spotify-app-version": clientVersion,
+          "app-platform": "WebPlayer",
+          Cookie: cookies,
+        },
+      });
+
+      if (tokenRes.ok) {
+        const tokenData = await tokenRes.json();
+        if (tokenData.accessToken) {
+          accessToken = tokenData.accessToken;
+          break;
+        }
+      }
+    } catch {}
   }
 
-  const tokenData = await tokenRes.json();
-  const accessToken = tokenData.accessToken;
   if (!accessToken) {
-    throw new Error("Did not receive Spotify access token");
+    throw new Error("Did not receive Spotify access token from any secret version");
   }
 
   // 3. Paginate through all tracks via pathfinder GraphQL
