@@ -304,6 +304,9 @@ function ImportSpotifyPage() {
     }
 
     try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const userAccessToken = sessionData.session?.access_token;
+
       const result = await savePlaylistFn({
         data: {
           playlistName: playlistTitle.trim() || spotifyData.name,
@@ -311,6 +314,7 @@ function ImportSpotifyPage() {
           coverArt: spotifyData.coverArt,
           userId: user.id,
           songIds: orderedSongIds,
+          userAccessToken,
         },
       });
 

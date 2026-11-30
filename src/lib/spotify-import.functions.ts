@@ -882,18 +882,26 @@ const saveImportedPlaylistSchema = z.object({
   userId: z.string(),
   songIds: z.array(z.string()),
   spotifyUrl: z.string().optional(),
+  userAccessToken: z.string().optional(),
 });
 
 export const saveImportedPlaylist = createServerFn({ method: "POST" })
   .validator((input: any) => saveImportedPlaylistSchema.parse(input))
   .handler(async ({ data }) => {
     const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-    const supabaseKey =
-      process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_SERVICE_ROLE_KEY;
+    const publishableKey =
+      process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || "";
+    const serviceKey =
+      process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_SERVICE_ROLE_KEY || "";
 
-    if (!supabaseUrl || !supabaseKey) {
-      throw new Error("Supabase credentials not configured on server.");
+    if (!supabaseUrl) {
+      throw new Error("Supabase URL not configured on server.");
     }
+
+    const apiKey = publishableKey || serviceKey;
+    const authHeader = data.userAccessToken
+      ? `Bearer ${data.userAccessToken}`
+      : `Bearer ${serviceKey || publishableKey}`;
 
     const r2 = getR2Client();
     let finalCoverUrl = data.coverArt || null;
@@ -921,8 +929,8 @@ export const saveImportedPlaylist = createServerFn({ method: "POST" })
         `${supabaseUrl}/rest/v1/playlists?user_id=eq.${encodeURIComponent(data.userId)}&name=ilike.${encodeURIComponent(normalizedName)}&select=id,name&limit=1`,
         {
           headers: {
-            apikey: supabaseKey,
-            Authorization: `Bearer ${supabaseKey}`,
+            apikey: apiKey,
+            Authorization: authHeader,
           },
         }
       );
@@ -947,8 +955,8 @@ export const saveImportedPlaylist = createServerFn({ method: "POST" })
       await fetch(`${supabaseUrl}/rest/v1/playlists?id=eq.${targetPlaylistId}`, {
         method: "PATCH",
         headers: {
-          apikey: supabaseKey,
-          Authorization: `Bearer ${supabaseKey}`,
+          apikey: apiKey,
+          Authorization: authHeader,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -962,8 +970,8 @@ export const saveImportedPlaylist = createServerFn({ method: "POST" })
       await fetch(`${supabaseUrl}/rest/v1/playlist_songs?playlist_id=eq.${targetPlaylistId}`, {
         method: "DELETE",
         headers: {
-          apikey: supabaseKey,
-          Authorization: `Bearer ${supabaseKey}`,
+          apikey: apiKey,
+          Authorization: authHeader,
         },
       });
     } else {
@@ -971,8 +979,8 @@ export const saveImportedPlaylist = createServerFn({ method: "POST" })
       const createPlRes = await fetch(`${supabaseUrl}/rest/v1/playlists`, {
         method: "POST",
         headers: {
-          apikey: supabaseKey,
-          Authorization: `Bearer ${supabaseKey}`,
+          apikey: apiKey,
+          Authorization: authHeader,
           "Content-Type": "application/json",
           Prefer: "return=representation",
         },
@@ -1007,8 +1015,8 @@ export const saveImportedPlaylist = createServerFn({ method: "POST" })
       const batchRes = await fetch(`${supabaseUrl}/rest/v1/playlist_songs`, {
         method: "POST",
         headers: {
-          apikey: supabaseKey,
-          Authorization: `Bearer ${supabaseKey}`,
+          apikey: apiKey,
+          Authorization: authHeader,
           "Content-Type": "application/json",
           Prefer: "resolution=ignore-duplicates",
         },
