@@ -16,6 +16,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -98,7 +99,30 @@ public class SonaraAudioService extends MediaSessionService {
     private boolean isAwaitingNetwork = false;
     private final Random random = new Random();
     private android.net.wifi.WifiManager.WifiLock wifiLock = null;
+    private PowerManager.WakeLock wakeLock = null;
     private long lastRecoverySuccessTimestamp = 0;
+
+    private void acquireWakeLock() {
+        try {
+            if (wakeLock != null && !wakeLock.isHeld()) {
+                wakeLock.acquire();
+                Log.i(TAG, "[WakeLock] Acquired PARTIAL_WAKE_LOCK for active background playback");
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "[WakeLock] Error acquiring WakeLock", t);
+        }
+    }
+
+    private void releaseWakeLock() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) {
+                wakeLock.release();
+                Log.i(TAG, "[WakeLock] Released PARTIAL_WAKE_LOCK");
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "[WakeLock] Error releasing WakeLock", t);
+        }
+    }
 
     private void cancelPendingRecovery() {
         if (pendingRecoveryRunnable != null) {
@@ -190,6 +214,16 @@ public class SonaraAudioService extends MediaSessionService {
         super.onCreate();
         instance = this;
         Log.i(TAG, "[SonaraAudioService] onCreate: Initializing service and ExoPlayer MediaSession");
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Sonara:AudioPlaybackWakeLock");
+                wakeLock.setReferenceCounted(false);
+                Log.i(TAG, "[WakeLock] Created PARTIAL_WAKE_LOCK");
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "[WakeLock] Could not create WakeLock", t);
+        }
         try {
             android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
             if (wm != null) {
@@ -304,6 +338,8 @@ public class SonaraAudioService extends MediaSessionService {
         player.addListener(new Player.Listener() {
             @Override
             public void onMediaItemTransition(@Nullable MediaItem mediaItem, int reason) {
+                networkRetryCount = 0;
+                cancelPendingRecovery();
                 int index = player != null ? player.getCurrentMediaItemIndex() : -1;
                 TrackItem track = (index >= 0 && index < queue.size()) ? queue.get(index) : null;
                 String trackTitle = track != null ? track.title : (mediaItem != null && mediaItem.mediaMetadata.title != null ? mediaItem.mediaMetadata.title.toString() : "Unknown");
@@ -383,8 +419,10 @@ public class SonaraAudioService extends MediaSessionService {
                     + ", suppression=" + (player != null ? player.getPlaybackSuppressionReason() : -1) + ")");
                 if (isPlaying) {
                     startProgressTracking();
+                    acquireWakeLock();
                 } else {
                     stopProgressTracking();
+                    releaseWakeLock();
                 }
                 if (listener != null) {
                     listener.onPlaybackStateChanged(isPlaying);
@@ -531,8 +569,7 @@ public class SonaraAudioService extends MediaSessionService {
     public int onStartCommand(Intent intent, int flags, int startId) {
         super.onStartCommand(intent, flags, startId);
         Log.i(TAG, "[onStartCommand] flags=" + flags + " startId=" + startId + " action=" + (intent != null ? intent.getAction() : "null"));
-        // Don't let Android resurrect the service after the app is swiped away / killed.
-        return START_NOT_STICKY;
+        return START_STICKY;
     }
 
     @Override
@@ -865,6 +902,8 @@ public class SonaraAudioService extends MediaSessionService {
             + " playWhenReady=" + (player != null && player.getPlayWhenReady())
             + "\nCaller trace:\n" + Log.getStackTraceString(new Throwable()));
         cancelPendingRecovery();
+        releaseWakeLock();
+        wakeLock = null;
         if (networkCallback != null) {
             try {
                 ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);

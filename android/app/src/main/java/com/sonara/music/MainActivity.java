@@ -26,6 +26,16 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         setupEdgeToEdgeAndStatusBar();
         enableBackgroundPlayback();
+        requestNotificationPermissionIfNeeded();
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                Log.i(TAG, "Requesting POST_NOTIFICATIONS runtime permission for background media playback");
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1001);
+            }
+        }
     }
 
     private void setupEdgeToEdgeAndStatusBar() {

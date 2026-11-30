@@ -346,6 +346,18 @@ public class SonaraNativeAudioPlugin extends Plugin {
 
     @PluginMethod
     public void requestNotificationPermission(PluginCall call) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            Context ctx = getContext();
+            if (ctx != null && androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                if (getActivity() != null) {
+                    androidx.core.app.ActivityCompat.requestPermissions(getActivity(), new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1001);
+                }
+                JSObject ret = new JSObject();
+                ret.put("granted", false);
+                call.resolve(ret);
+                return;
+            }
+        }
         JSObject ret = new JSObject();
         ret.put("granted", true);
         call.resolve(ret);
